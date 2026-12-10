@@ -1,0 +1,4 @@
+import { identity, json, failure, readData, bucket } from '../../../lib/server';
+import { VERSION, ALG_VERSION } from '../../../lib/model';
+export const dynamic='force-dynamic';
+export async function GET(req:Request){try{const data=await readData(identity(req));if(data.attachments.reduce((s:number,f:any)=>s+f.size,0)>25*1024*1024)return json({error:'Os anexos ultrapassam 25 MB. Baixe os materiais individualmente antes de exportar os registros.'},413);const files=[];for(const f of data.attachments){const obj=await bucket().get(f.key);if(!obj)throw new Error(`Anexo indisponível: ${f.name}. Backup não gerado.`);const bytes=new Uint8Array(await obj.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));files.push({id:f.id,content:btoa(binary)});}return json({format:'mnemos-backup',version:1,app:VERSION,algorithm:ALG_VERSION,createdAt:new Date().toISOString(),data,files});}catch(e){return failure(e);}}

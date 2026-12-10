@@ -1,0 +1,4 @@
+import type { Metadata } from 'next';
+import './globals.css';
+export const metadata: Metadata={title:'MNEMOS · Inteligência aplicada à aprendizagem',description:'Sua preparação para residência médica, com método, clareza e revisão espaçada.',icons:{icon:'/favicon.svg'}};
+export default function RootLayout({children}:{children:React.ReactNode}){return <html lang="pt-BR"><body>{children}</body></html>;}
