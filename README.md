@@ -1,10 +1,14 @@
-# MNEMOS · Guia de uso
+# MNEMOS
 
-Aplicação privada para a preparação de Milena em Psiquiatria. Versão inicial funcional: 1.0.
+Aplicação pessoal para a preparação de Milena em Psiquiatria. Next.js 16, React 19 e Supabase. Versão 1.1, preparada para hospedagem na Vercel.
+
+**Publicação:** siga [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md). O código precisa de um projeto Supabase configurado; o deploy não cria o banco nem a conta de acesso automaticamente.
+
+Código público não torna os estudos públicos: banco e materiais exigem sessão e têm regras de acesso por conta.
 
 ## Comece aqui
 
-1. Entre com a sua conta do ChatGPT.
+1. Entre com o e-mail e a senha da conta criada no Supabase.
 2. Em Configurações, confira as horas disponíveis, datas e metas. As horas iniciais são uma sugestão.
 3. Em Banco de temas, adapte o catálogo à sua preparação. O catálogo começa sem resultados de estudo.
 4. Em Cronograma, gere uma proposta. Confira o calendário anterior e o proposto antes de aprovar.
@@ -33,7 +37,7 @@ Período inicial: 01/02/2027 a 30/09/2027. Sábado livre; simulados preferencial
 - Importação com conferência de CSV e XLSX para temas, questões, sessões, incidências, flashcards e resultados individuais de simulados.
 - Materiais anexados ao servidor, notificações internas, modo claro/escuro, cores e configurações pessoais.
 - Exportação CSV e XLSX, impressão para PDF, backup JSON com anexos e restauração validada.
-- Autenticação pela conta do ChatGPT, dados por usuário, integridade referencial, transações, proteção de origem e conflitos entre abas.
+- Autenticação por e-mail e senha no Supabase, cookies HttpOnly, RLS por usuário, integridade referencial, transações, proteção de origem e conflitos entre abas.
 
 ## Revisão de temas
 
@@ -87,12 +91,10 @@ A prática de recuperação e o espaçamento são princípios apoiados por pesqu
 
 ## Tecnologia e execução
 
-React 19, TypeScript, Vinext/Vite, CSS responsivo, Lucide, Recharts, ExcelJS, Cloudflare Workers, D1 (SQLite relacional), R2 e migrações Drizzle. Sites fornece hospedagem e autenticação do ChatGPT. Não há chave privada no frontend.
+Next.js 16 (App Router e runtime Node.js), React 19, TypeScript, CSS responsivo, Lucide, Recharts e ExcelJS. Supabase fornece PostgreSQL, Auth e Storage privado. As gravações usam funções transacionais e conferem a revisão atual antes de modificar os dados. Os arquivos são enviados e baixados diretamente pelo Storage, com autorização temporária.
 
-Código-fonte, migrações e testes são versionados no repositório do aplicativo. Nenhum banco de desenvolvimento ou resultado artificial de teste é publicado.
+Use Node.js 24 e `npm ci`. Consulte [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md) para configurar banco, login, variáveis e publicação. `.env.example` contém somente exemplos públicos; não coloque segredos no GitHub. O aplicativo exibe uma orientação de configuração quando faltam variáveis ou o banco não foi preparado.
 
-Para desenvolvimento independente, use Node >=22.13, instale as dependências com `npm ci`, gere a compilação com `npm run build` e aplique as migrações em `drizzle/` ao D1 local. O projeto declara DB e BUCKET em `.openai/hosting.json`; a publicação em Sites provisiona os recursos. A autenticação de produção depende de Sites; não adicione cabeçalhos de usuário no cliente nem exponha o Worker diretamente sem uma camada de autenticação confiável.
+Verificações: `npm test`, `npm run test:integration`, `npm run typecheck` e `npm run build`. A compilação não exige credenciais. Os testes locais executam o SQL no PostgreSQL via PGlite, com adaptadores isolados de Auth e Storage; a conferência com os serviços reais depende da configuração da conta.
 
-Comandos de verificação: `npm test`, `npm run typecheck`, `npm run test:integration` e `node --experimental-strip-types tests/api.integration.ts --verify-persistence`.
-
-O teste de integração usa um Worker local isolado com Miniflare. Ele não depende de acesso à conta real nem envia dados artificiais à produção. O acesso completo pelo navegador depende da autenticação da proprietária.
+A versão antiga de Sites/Cloudflare e seu histórico original estão preservados no bundle descrito em [HISTORY.md](HISTORY.md). As dependências e instruções antigas não são usadas na publicação da Vercel.

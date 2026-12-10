@@ -1,4 +1,4 @@
-export const VERSION = 'mnemos-1.0.0';
+export const VERSION = 'mnemos-1.1.0';
 export const ALG_VERSION = 'macro-adaptativo-1.0';
 export const AREAS: Record<string,string[]> = {
  'Clínica Médica':['Cardiologia','Pneumologia','Nefrologia','Gastroenterologia','Hepatologia','Endocrinologia','Infectologia','Hematologia','Reumatologia','Neurologia','Dermatologia','Geriatria','Oncologia'],
@@ -48,6 +48,7 @@ export function validateSession(s:Session,topics:Topic[]){
  if(s.difficulty!=null)integer(s.difficulty,1,5,'Dificuldade');if(s.recall!=null)integer(s.recall,0,3,'Recuperação sem consulta');if(!s.total&&!s.minutes&&!s.correctionMinutes&&s.recall===null)throw new Error('Informe duração ou recuperação ativa para uma sessão sem questões.');return s;
 }
 export function validateConfig(c:Config){
+ if(typeof c.name!=='string'||!c.name.trim()||c.name.length>100)throw new Error('Informe um nome de até 100 caracteres.');
  if(!validDate(c.start)||!validDate(c.end)||c.end<c.start||daysBetween(c.start,c.end)>1095)throw new Error('Período inválido (máximo de três anos).');
  if(!Array.isArray(c.hours)||c.hours.length!==7||c.hours.some(n=>!Number.isFinite(n)||n<0||n>16)||!c.hours.some(n=>n>0))throw new Error('Informe as horas disponíveis nos sete dias.');
  if(!Array.isArray(c.intervals)||c.intervals.length!==8||c.intervals.some(n=>!Number.isInteger(n)||n<1||n>365))throw new Error('Defina oito intervalos válidos entre 1 e 365 dias.');
