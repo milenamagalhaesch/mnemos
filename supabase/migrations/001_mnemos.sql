@@ -46,6 +46,7 @@ begin
     if not exists (select 1 from pg_constraint where conname = r.child || '_' || r.col || '_owner_fk' and conrelid = ('public.' || r.child)::regclass) then
       execute format('alter table public.%I add constraint %I foreign key (%I,user_id) references public.%I(id,user_id) deferrable initially deferred', r.child,r.child || '_' || r.col || '_owner_fk',r.col,r.parent);
     end if;
+    execute format('create index if not exists %I on public.%I(%I,user_id)',r.child || '_' || r.col || '_owner_idx',r.child,r.col);
   end loop;
 end $$;
 
@@ -72,7 +73,7 @@ begin
 end $$;
 
 create or replace function public.mnemos_read(p_initial_config jsonb,p_seed_topics jsonb)
-returns jsonb language plpgsql security definer set search_path = '' as $$
+returns jsonb language plpgsql security invoker set search_path = '' as $$
 declare actor uuid := auth.uid(); profile public.users%rowtype; inserted integer;
   t text; seed jsonb; rows jsonb; result jsonb;
 begin
@@ -100,7 +101,7 @@ end $$;
 create or replace function public.mnemos_apply(
   p_revision text,p_next_revision text,p_config jsonb,p_changes jsonb,
   p_action text,p_detail jsonb,p_algorithm text
-) returns text language plpgsql security definer set search_path = '' as $$
+) returns text language plpgsql security invoker set search_path = '' as $$
 declare actor uuid := auth.uid(); current_revision text; item jsonb; row_value jsonb;
   t text; updates text; column_name text; clause text; affected integer;
   log_id text := gen_random_uuid()::text;
