@@ -86,21 +86,53 @@ export function reviewsFor(data:Data,asOf=today()){
  const pending=data.topics.filter(t=>!t.archived).map(topic=>({topic,...topicStats(topic,data,asOf)})).filter(r=>r.rawDate);pending.sort((a,b)=>b.priority-a.priority||a.rawDate!.localeCompare(b.rawDate!));const allocated:Record<string,number>={};
  return pending.map(r=>{const override=data.reviews.find((v:Row)=>v.topicId===r.topic.id),lastSession=r.sessions.at(-1),manual=override&&override.sourceSessionId===lastSession?.id?override.date:null,requested=manual||r.rawDate!,duration=Math.round((r.lastAccuracy!==null&&r.lastAccuracy<60?25:15)*(data.config.avgMinutes+data.config.avgCorrection)),date=feasible(requested<asOf?asOf:requested,duration,data.config,data.events,allocated);if(date)allocated[date]=(allocated[date]||0)+duration;const reasons=[...r.explanations];if(manual)reasons.push(`Data manual solicitada: ${fmtDate(manual)}.`);if(date&&date!==requested)reasons.push(`Ajustado de ${fmtDate(requested)} para ${fmtDate(date)} por atraso, descanso ou capacidade disponível.`);if(!date)reasons.push('Sem capacidade até o fim da preparação. Ajuste a agenda; nenhuma revisão foi criada após a data final.');return {...r,id:'review-'+r.topic.id,date,originalDate:requested,minutes:duration,questions:Math.round(duration/(data.config.avgMinutes+data.config.avgCorrection)),reasons,manual:!!manual,overdue:requested<asOf};});
 }
+// Integrated planning: short first passes, protected recall capacity and weekly mocks.
 export function planSchedule(data:Data,asOf=today()){
  const c=data.config,start=asOf>c.start?asOf:c.start;
  const old=data.events.filter((e:Row)=>e.generated&&e.status==='pending'&&!data.sessions.some(s=>s.eventId===e.id));
  const retained=data.events.filter((e:Row)=>!old.some((x:Row)=>x.id===e.id));
  const proposed:Row[]=[],allocated:Record<string,number>={};let unmet=0;const warnings:string[]=[];
- const take=(e:Omit<Row,'id'>,shift=true)=>{const date=shift?feasible(e.date,e.minutes,c,retained,allocated):capacity(e.date,c)-eventLoad(retained,e.date)-(allocated[e.date]||0)>=e.minutes?e.date:null;if(!date){unmet++;return;}allocated[date]=(allocated[date]||0)+e.minutes;proposed.push({...e,id:uid(),date,generated:true,status:'pending'});};
- for(let d=start;d<=c.end;d=addDays(d,1))if(weekday(d)===c.mockDay&&Math.floor(daysBetween(c.start,d)/7)%c.mockEvery===0&&!retained.some((e:Row)=>e.date===d&&e.type==='Simulado'))take({title:`Simulado · ${c.mockQuestions} questões + correção`,date:d,type:'Simulado',minutes:c.mockMinutes+c.correctionMinutes,questions:c.mockQuestions},false);
- const pendingReviews=reviewsFor({...data,events:[...retained,...proposed]},asOf);
- for(const r of pendingReviews){const requested=r.originalDate<start?start:r.originalDate,date=feasible(requested,r.minutes,c,retained,allocated);if(date)allocated[date]=(allocated[date]||0)+r.minutes;else unmet++;}
- const studied=new Set(data.sessions.filter(s=>s.date<=asOf).map(s=>s.topicId));const alreadyPlanned=new Set(retained.filter((e:Row)=>e.status==='pending').map((e:Row)=>e.topicId));
- const queue=data.topics.filter(t=>!t.archived&&!studied.has(t.id)&&!alreadyPlanned.has(t.id)).sort((a,b)=>({S:4,A:3,B:2,C:1}[b.priority]||2)-({S:4,A:3,B:2,C:1}[a.priority]||2));let lastArea='';
- while(queue.length){let i=queue.findIndex(t=>t.area!==lastArea);if(i<0)i=0;const t=queue.splice(i,1)[0];lastArea=t.area;const previous=old.find((e:Row)=>e.topicId===t.id);take({topicId:t.id,title:t.name,date:start,type:'Estudo inicial',minutes:previous?.minutes||90,questions:previous?.questions||Math.min(40,c.topicGoal)});}
- for(const e of old.filter((e:Row)=>e.type!=='Simulado'&&e.type!=='Estudo inicial'&&!e.type.startsWith('Revisão')))take({...e,date:e.date<start?start:e.date});
- if(unmet)warnings.push(`${unmet} atividades ou reservas de revisão não couberam na agenda e continuam pendentes. Nenhum conteúdo será excluído do banco de temas.`);
- warnings.push('As revisões permanecem em uma fila única, calculada pelo histórico. A proposta reserva capacidade para as revisões conhecidas e não cria cópias delas no calendário.');
+ const free=(d:string)=>Math.max(0,capacity(d,c)-eventLoad(retained,d)-(allocated[d]||0));
+ const put=(e:Omit<Row,'id'>)=>{allocated[e.date]=(allocated[e.date]||0)+e.minutes;proposed.push({...e,id:uid(),generated:true,status:'pending'});};
+ const dates:string[]=[];for(let d=start;d<=c.end;d=addDays(d,1))dates.push(d);
+ const rotation=['UEL','HRPP','FAMEMA','Integrado'];
+ for(const d of dates)if(weekday(d)===c.mockDay&&Math.floor(daysBetween(c.start,d)/7)%c.mockEvery===0&&!retained.some((e:Row)=>e.date===d&&e.type==='Simulado')){
+ const n=Math.floor(daysBetween(c.start,d)/7)/c.mockEvery,style=rotation[n%4],minutes=c.mockMinutes+c.correctionMinutes;
+ if(free(d)>=minutes)put({title:'Simulado · '+style+' · '+c.mockQuestions+' questões + correção',date:d,type:'Simulado',minutes,questions:c.mockQuestions});else{unmet++;warnings.push('Simulado sem capacidade em '+fmtDate(d)+'.');}}
+ const pending=reviewsFor({...data,events:[...retained,...proposed]},asOf);
+ for(const r of pending){if(r.date)allocated[r.date]=(allocated[r.date]||0)+r.minutes;else unmet++;}
+ const studied=new Set(data.sessions.filter(s=>s.date<=asOf).map(s=>s.topicId));
+ const already=new Set(retained.filter((e:Row)=>e.status==='pending'&&e.type==='Estudo inicial').map((e:Row)=>e.topicId));
+ const queue=data.topics.filter(t=>!t.archived&&!studied.has(t.id)&&!already.has(t.id));
+ const count=queue.length;
+ const normalize=(v:string)=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const families=[['hipertens','pre-eclamps','eclamps','pressao arterial','mapa','mrpa'],['diabet','glicem','insulina','cetoacid'],['asma','dpoc','bronquiol','pneumonia','respirator','gasometr','ventilac'],['hemorrag','choque','transfus','coagul','trauma','atls'],['sifilis','hiv','toxoplasm','congenit','transmissao vertical'],['apendic','colecist','colang','pancreat','diverticul','obstrucao intestinal','invaginacao','ectopica'],['depress','bipolar','ansiedade','psicos','suicid','psiquiatr','antidepress'],['crescimento','desenvolvimento','puericultura','tdah','autismo','puberdade'],['vacina','imuniz'],['epidemiolog','bioestat','sensibilidade','especificidade','prevalencia','incidencia'],['renal','nefro','eletrolit','potassem','natrem'],['sus','atencao primaria','saude coletiva','financiamento','vigilancia']];
+ const group=(t:Topic)=>{const v=normalize(t.name+' '+t.macro+' '+t.specialty),i=families.findIndex(f=>f.some(k=>v.includes(k)));return i>=0?'integrado-'+i:normalize(t.area+' '+t.specialty+' '+t.macro);};
+ const rank=(t:Topic)=>({S:4,A:3,B:2,C:1}[t.priority]||2);
+ const duration=(t:Topic)=>rank(t)>=3?30:rank(t)===2?25:20;
+ const buckets=new Map<string,Topic[]>();for(const t of queue){const k=group(t);if(!buckets.has(k))buckets.set(k,[]);buckets.get(k)!.push(t);}
+ for(const v of buckets.values())v.sort((a,b)=>rank(b)-rank(a)||a.macro.localeCompare(b.macro)||a.name.localeCompare(b.name));
+ const regular=dates.filter(d=>weekday(d)!==c.mockDay&&capacity(d,c)>0);
+ const cutoff=addDays(start,Math.floor(Math.max(0,daysBetween(start,c.end))*.75));
+ const early=regular.filter(d=>d<=cutoff),late=regular.filter(d=>d>cutoff);
+ let remaining=count;let lastKey='';
+ for(const d of [...early,...late]){
+ if(!remaining)break;
+ const limit=Math.min(free(d),Math.floor(capacity(d,c)*.70));let used=0;
+ // Keep a related block together; rotate blocks between days.
+ let key=[...buckets.keys()].filter(k=>buckets.get(k)!.length).sort((a,b)=>rank(buckets.get(b)![0])-rank(buckets.get(a)![0])||buckets.get(b)!.length-buckets.get(a)!.length).find(k=>k!==lastKey)||[...buckets.keys()].find(k=>buckets.get(k)!.length);
+ while(key&&remaining){let list=buckets.get(key)!;let i=list.findIndex(t=>duration(t)<=limit-used);
+ if(i<0){key=[...buckets.keys()].find(k=>buckets.get(k)!.some(t=>duration(t)<=limit-used));if(!key)break;list=buckets.get(key)!;i=list.findIndex(t=>duration(t)<=limit-used);}
+ const t=list.splice(i,1)[0],minutes=duration(t);put({topicId:t.id,title:t.name,date:d,type:'Estudo inicial',minutes,questions:Math.min(rank(t)>=3?5:3,c.topicGoal)});used+=minutes;remaining--;lastKey=key;
+ if(!list.length)key=[...buckets.keys()].find(k=>buckets.get(k)!.some(t=>duration(t)<=limit-used));
+ }
+ }
+ unmet+=remaining;
+ const first=proposed.filter(e=>e.type==='Estudo inicial'),last=first.map(e=>e.date).sort().at(-1);
+ warnings.push((count-remaining)+' de '+count+' temas inéditos programados'+(last?' até '+fmtDate(last):'')+'. Sessões iniciais de 20–30 minutos incluem questões curtas; não equivalem a domínio.');
+ if(last&&last>cutoff)warnings.push('A primeira exposição ultrapassa os 75% iniciais do período; considere ampliar a disponibilidade.');
+ if(remaining)warnings.push(remaining+' temas não couberam: amplie a carga ou o período. Nenhum tema foi excluído.');
+ warnings.push('Até 70% da capacidade regular é destinada a temas novos; o restante protege revisões e recuperação ativa. Revisões reais surgem após registrar estudos, sem duplicar eventos.');
  return {old,proposed,retained,warnings,unmet,totalMinutes:sum(proposed,'minutes')};
 }
 export function cardSchedule(card:Row,rating:number,date:string,c:Config){integer(rating,0,3,'Resposta');let interval=rating===0?1:rating===1?Math.max(1,Math.round((card.interval||1)*1.2)):rating===2?Math.max(3,Math.round((card.interval||1)*2.2)):Math.max(5,Math.round((card.interval||1)*2.8));interval=Math.min(interval,90);return {...card,interval,due:feasible(addDays(date,interval),1,c,[]),lastReview:date,repetitions:(card.repetitions||0)+1,lapses:(card.lapses||0)+(rating===0?1:0)};}
